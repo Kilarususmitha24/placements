@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Camera Test</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: #1a1a1a;
+            color: white;
+            font-family: Arial, sans-serif;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .video-container {
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            margin: 20px 0;
+            position: relative;
+            height: 400px;
+        }
+        video {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transform: scaleX(-1);
+        }
+        .controls {
+            margin: 20px 0;
+        }
+        button {
+            background: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            margin-right: 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        button:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        .status {
+            background: #333;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+        .error {
+            background: #dc3545;
+            padding: 15px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📹 Camera Test</h1>
+        <p>Test your camera and microphone with this simple interface.</p>
+        
+        <div class="controls">
+            <button id="startBtn">Start Camera</button>
+            <button id="stopBtn" disabled>Stop Camera</button>
+        </div>
+        
+        <div id="status" class="status">Status: Camera off</div>
+        <div id="error" class="error" style="display: none;"></div>
+        
+        <div class="video-container">
+            <video id="video" autoplay muted playsinline></video>
+        </div>
+        
+        <div class="status">
+            <h3>Debug Info:</h3>
+            <p id="debugInfo">No debug info yet...</p>
+        </div>
+    </div>
+
+    <script>
+        let stream = null;
+        const video = document.getElementById('video');
+        const startBtn = document.getElementById('startBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const status = document.getElementById('status');
+        const error = document.getElementById('error');
+        const debugInfo = document.getElementById('debugInfo');
+
+        async function startCamera() {
+            try {
+                console.log('Requesting camera access...');
+                debugInfo.textContent = 'Requesting camera access...';
+                
+                stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { 
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 },
+                        facingMode: 'user'
+                    }, 
+                    audio: true 
+                });
+                
+                console.log('Got stream:', stream);
+                debugInfo.textContent = 'Stream obtained, setting video source...';
+                
+                video.srcObject = stream;
+                
+                video.onloadedmetadata = () => {
+                    console.log('Video metadata loaded, playing...');
+                    debugInfo.textContent = 'Video loaded successfully! Camera should be visible.';
+                    video.play();
+                    status.textContent = 'Status: Camera ON';
+                    startBtn.disabled = true;
+                    stopBtn.disabled = false;
+                };
+                
+                video.onerror = (e) => {
+                    console.error('Video error:', e);
+                    error.textContent = 'Video error: ' + e;
+                    error.style.display = 'block';
+                };
+                
+            } catch (err) {
+                console.error('Camera error:', err);
+                error.textContent = 'Error accessing camera: ' + err.message;
+                error.style.display = 'block';
+                debugInfo.textContent = 'Camera access denied or not available.';
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                stream = null;
+                status.textContent = 'Status: Camera OFF';
+                startBtn.disabled = false;
+                stopBtn.disabled = true;
+                error.style.display = 'none';
+                debugInfo.textContent = 'Camera stopped.';
+            }
+        }
+
+        startBtn.addEventListener('click', startCamera);
+        stopBtn.addEventListener('click', stopCamera);
+
+        // Check if getUserMedia is supported
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            error.textContent = 'getUserMedia is not supported in this browser';
+            error.style.display = 'block';
+            startBtn.disabled = true;
+        }
+    </script>
+</body>
+</html>

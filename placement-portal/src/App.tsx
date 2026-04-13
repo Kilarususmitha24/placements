@@ -16,6 +16,7 @@ import Progress from './pages/Progress';
 import Recommendations from './pages/Recommendations';
 import AIAgent from './pages/AIAgent';
 import MockInterview from './pages/MockInterview';
+import CameraTest from './pages/CameraTest';
 import ResumeAnalyzer from './pages/ResumeAnalyzer';
 import CompanyEligibility from './pages/CompanyEligibility';
 import RolePrediction from './pages/RolePrediction';
@@ -70,6 +71,10 @@ function AppContent() {
             <Route 
               path="/mock-interview" 
               element={currentUser ? <MockInterview /> : <Navigate to="/login" />} 
+            />
+            <Route 
+              path="/camera-test" 
+              element={<CameraTest />} 
             />
             <Route 
               path="/resume-analyzer" 

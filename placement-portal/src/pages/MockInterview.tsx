@@ -55,6 +55,9 @@ const MockInterview: React.FC = () => {
   const [audioLevel, setAudioLevel] = useState(0);
   const [isAISpeaking, setIsAISpeaking] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(true);
+  const [userTranscript, setUserTranscript] = useState('');
+  const [isListeningToUser, setIsListeningToUser] = useState(false);
+  const [recognition, setRecognition] = useState<any>(null);
   
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -182,6 +185,85 @@ const MockInterview: React.FC = () => {
     }
   ];
 
+  // Speech Recognition Setup
+  const setupSpeechRecognition = useCallback(() => {
+    if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+      console.log('Speech recognition not supported');
+      return;
+    }
+
+    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    
+    recognition.onstart = () => {
+      console.log('Speech recognition started');
+      setIsListeningToUser(true);
+    };
+    
+    recognition.onresult = (event: any) => {
+      let finalTranscript = '';
+      let interimTranscript = '';
+      
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) {
+          finalTranscript += result[0].transcript + ' ';
+        } else {
+          interimTranscript += result[0].transcript;
+        }
+      }
+      
+      if (finalTranscript) {
+        setUserTranscript(prev => prev + finalTranscript);
+        console.log('User said:', finalTranscript);
+      }
+    };
+    
+    recognition.onerror = (event: any) => {
+      console.error('Speech recognition error:', event.error);
+      setIsListeningToUser(false);
+    };
+    
+    recognition.onend = () => {
+      console.log('Speech recognition ended');
+      setIsListeningToUser(false);
+      // Restart recognition if interview is active
+      if (isInterviewActive) {
+        setTimeout(() => {
+          try {
+            recognition.start();
+          } catch (e) {
+            console.log('Could not restart recognition:', e);
+          }
+        }, 1000);
+      }
+    };
+    
+    setRecognition(recognition);
+    return recognition;
+  }, [isInterviewActive]);
+
+  // Start/Stop Speech Recognition
+  const toggleSpeechRecognition = useCallback(() => {
+    if (!recognition) return;
+    
+    try {
+      if (isListeningToUser) {
+        recognition.stop();
+        setIsListeningToUser(false);
+      } else {
+        recognition.start();
+        setIsListeningToUser(true);
+      }
+    } catch (error) {
+      console.error('Speech recognition toggle error:', error);
+    }
+  }, [recognition, isListeningToUser]);
+
   // Check camera and microphone permissions
   const checkPermissions = async () => {
     try {
@@ -230,19 +312,50 @@ const MockInterview: React.FC = () => {
   // Enhanced camera start with permission handling
   const startCamera = async () => {
     try {
+      console.log('=== Requesting camera access ===');
       const stream = await navigator.mediaDevices.getUserMedia({ 
         video: true, 
         audio: true 
       });
       
+      console.log('=== Got stream ===');
+      console.log('Stream tracks:', stream.getTracks());
       streamRef.current = stream;
       
       if (videoRef.current) {
+        console.log('=== Setting video stream ===');
         videoRef.current.srcObject = stream;
-        setIsVideoOn(true);
-        setIsAudioOn(true);
-        setCameraPermission('granted');
-        setMicrophonePermission('granted');
+        
+        // Multiple approaches to ensure video plays
+        const attemptPlay = async () => {
+          try {
+            console.log('=== Attempting to play video ===');
+            if (videoRef.current) {
+              await videoRef.current.play();
+              console.log('=== Video playing successfully ===');
+              setIsVideoOn(true);
+              setIsAudioOn(true);
+              setCameraPermission('granted');
+              setMicrophonePermission('granted');
+            }
+          } catch (playError) {
+            console.error('=== Video play error ===', playError);
+          }
+        };
+        
+        // Try multiple methods
+        videoRef.current.onloadedmetadata = () => {
+          console.log('=== Video metadata loaded ===');
+          attemptPlay();
+        };
+        
+        // Fallback timeout
+        setTimeout(() => {
+          if (!isVideoOn) {
+            console.log('=== Fallback play attempt ===');
+            attemptPlay();
+          }
+        }, 2000);
       }
       
       await setupAudioAnalysis();
@@ -323,12 +436,16 @@ const MockInterview: React.FC = () => {
       }
     }
     
+    // Setup speech recognition
+    const speechRec = setupSpeechRecognition();
+    
     await startCamera();
     setIsInterviewActive(true);
     setCurrentQuestionIndex(0);
     setInterviewTime(0);
     setTranscript([]);
     setUserResponses([]);
+    setUserTranscript('');
     setShowResults(false);
     setAnalysis(null);
     setLiveConfidence(null);
@@ -340,6 +457,18 @@ const MockInterview: React.FC = () => {
       speaking: false
     });
     
+    // Start speech recognition after camera setup
+    if (speechRec) {
+      setTimeout(() => {
+        try {
+          speechRec.start();
+          console.log('Speech recognition started');
+        } catch (e) {
+          console.log('Could not start speech recognition:', e);
+        }
+      }, 2000);
+    }
+    
     // Speak the first question after a short delay
     setTimeout(() => {
       const firstQuestion = questions[0].question;
@@ -350,6 +479,17 @@ const MockInterview: React.FC = () => {
   const stopInterview = () => {
     setIsInterviewActive(false);
     stopCamera();
+    
+    // Stop speech recognition
+    if (recognition) {
+      try {
+        recognition.stop();
+        console.log('Speech recognition stopped');
+      } catch (e) {
+        console.log('Error stopping speech recognition:', e);
+      }
+    }
+    
     if (isRecording) {
       stopRecording();
     }
@@ -562,6 +702,7 @@ const MockInterview: React.FC = () => {
                     muted
                     playsInline
                     className="absolute inset-0 w-full h-full object-cover transform scale-x-[-1]"
+                    style={{ transform: 'scaleX(-1)' }}
                   />
                 ) : (
                   /* Placeholder when no video */
@@ -715,6 +856,31 @@ const MockInterview: React.FC = () => {
                   </span>
                 </div>
               </div>
+
+              {/* User Voice Transcript */}
+              <div className="mt-4 bg-white rounded-xl p-6 shadow-lg">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-lg font-semibold text-gray-800">Your Response</h3>
+                  <div className="flex items-center space-x-2">
+                    <div className={`w-2 h-2 rounded-full ${isListeningToUser ? 'bg-red-500 animate-pulse' : 'bg-gray-400'}`}></div>
+                    <span className="text-sm text-gray-700">
+                      {isListeningToUser ? 'Listening...' : 'Not listening'}
+                    </span>
+                  </div>
+                </div>
+                <div className="bg-gray-50 rounded-lg p-4 min-h-[100px] max-h-[200px] overflow-y-auto">
+                  {userTranscript ? (
+                    <div className="text-gray-800 text-sm leading-relaxed">
+                      <div className="text-xs text-gray-500 mb-2">Live Transcript:</div>
+                      {userTranscript}
+                    </div>
+                  ) : (
+                    <div className="text-gray-500 text-sm italic">
+                      Start speaking to see your response here...
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Right: Controls and Analysis */}
@@ -813,14 +979,15 @@ const MockInterview: React.FC = () => {
                       <span className="text-sm text-gray-700">Microphone</span>
                     </div>
                     <button
-                      onClick={() => isAudioOn ? stopCamera() : startCamera()}
+                      onClick={toggleSpeechRecognition}
+                      disabled={!recognition}
                       className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                        isAudioOn 
-                          ? 'bg-green-100 text-green-700 hover:bg-green-200' 
+                        isListeningToUser
+                          ? 'bg-red-100 text-red-700 hover:bg-red-200' 
                           : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                      }`}
+                      } disabled:opacity-50 disabled:cursor-not-allowed`}
                     >
-                      {isAudioOn ? 'On' : 'Off'}
+                      {isListeningToUser ? 'Stop Listening' : 'Start Listening'}
                     </button>
                   </div>
 
